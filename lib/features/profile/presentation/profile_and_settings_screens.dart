@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/models/app_models.dart';
 import '../../../core/services/tts_service.dart';
@@ -233,14 +234,25 @@ class UserProfileNeedsScreen extends StatelessWidget {
                         ),
                         const SizedBox(height: 12),
                         FilledButton.tonalIcon(
-                          onPressed: () {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  'Ready to contact ${child.emergencyContactName} at ${child.emergencyContactPhone}',
+                          onPressed: () async {
+                            final digits = child.emergencyContactPhone
+                                .replaceAll(RegExp(r'[^0-9+]'), '');
+                            final uri = Uri(scheme: 'tel', path: digits);
+                            var launched = false;
+                            try {
+                              if (digits.isNotEmpty && await canLaunchUrl(uri)) {
+                                launched = await launchUrl(uri);
+                              }
+                            } catch (_) {}
+                            if (!launched && context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    'Call ${child.emergencyContactName}: ${child.emergencyContactPhone}',
+                                  ),
                                 ),
-                              ),
-                            );
+                              );
+                            }
                           },
                           icon: const Icon(Icons.call_rounded),
                           label: const Text('Call Guardian Now'),

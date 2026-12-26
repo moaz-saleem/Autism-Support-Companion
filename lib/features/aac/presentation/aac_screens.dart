@@ -98,6 +98,9 @@ class MainAacBoardScreen extends StatelessWidget {
                         return _AacTile(
                           card: card,
                           onTap: () => state.tapAacCard(card),
+                          onLongPress: card.isCustom
+                              ? () => _confirmDeleteCustomCard(context, state, card)
+                              : null,
                         );
                       },
                     ),
@@ -109,6 +112,33 @@ class MainAacBoardScreen extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _confirmDeleteCustomCard(
+    BuildContext context,
+    AppState state,
+    AacCard card,
+  ) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Remove Custom Card'),
+        content: Text('Remove "${card.label}" from the AAC board?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (confirm == true) {
+      await state.deleteCustomAacCard(card.id);
+    }
   }
 }
 
@@ -199,56 +229,85 @@ class _SentenceStripBar extends StatelessWidget {
 class _AacTile extends StatelessWidget {
   final AacCard card;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
 
-  const _AacTile({required this.card, required this.onTap});
+  const _AacTile({
+    required this.card,
+    required this.onTap,
+    this.onLongPress,
+  });
 
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-    return StitchCard(
-      onTap: onTap,
-      radius: AppTheme.radiusLg,
-      padding: const EdgeInsets.all(10),
-      color: card.isCustom ? AppColors.primaryContainer : AppColors.paperWhite,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          if (card.imagePath != null && !kIsWeb && File(card.imagePath!).existsSync())
-            ClipRRect(
-              borderRadius: BorderRadius.circular(10),
-              child: Image.file(
-                File(card.imagePath!),
-                width: 44,
-                height: 44,
-                fit: BoxFit.cover,
-              ),
-            )
-          else
-            Container(
-              width: 46,
-              height: 46,
-              decoration: BoxDecoration(
-                color: AppColors.primaryContainer,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Icon(
-                IconMapper.fromName(card.iconName),
-                color: AppColors.onPrimaryContainer,
-                size: 26,
+    final path = card.imagePath;
+    Widget visual;
+    if (path != null && (path.startsWith('http://') || path.startsWith('https://'))) {
+      visual = ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: Image.network(
+          path,
+          width: 44,
+          height: 44,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => _iconBadge(),
+        ),
+      );
+    } else if (path != null && !kIsWeb && File(path).existsSync()) {
+      visual = ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: Image.file(
+          File(path),
+          width: 44,
+          height: 44,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => _iconBadge(),
+        ),
+      );
+    } else {
+      visual = _iconBadge();
+    }
+
+    return GestureDetector(
+      onLongPress: onLongPress,
+      child: StitchCard(
+        onTap: onTap,
+        radius: AppTheme.radiusLg,
+        padding: const EdgeInsets.all(10),
+        color: card.isCustom ? AppColors.primaryContainer : AppColors.paperWhite,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            visual,
+            const SizedBox(height: 8),
+            Text(
+              card.label,
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: textTheme.labelMedium?.copyWith(
+                color: AppColors.charcoalSlate,
+                fontWeight: FontWeight.w600,
               ),
             ),
-          const SizedBox(height: 8),
-          Text(
-            card.label,
-            textAlign: TextAlign.center,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: textTheme.labelMedium?.copyWith(
-              color: AppColors.charcoalSlate,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _iconBadge() {
+    return Container(
+      width: 46,
+      height: 46,
+      decoration: BoxDecoration(
+        color: AppColors.primaryContainer,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Icon(
+        IconMapper.fromName(card.iconName),
+        color: AppColors.onPrimaryContainer,
+        size: 26,
       ),
     );
   }

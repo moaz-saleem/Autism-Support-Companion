@@ -18,12 +18,22 @@ class ChildVisualLoginScreen extends StatefulWidget {
 class _ChildVisualLoginScreenState extends State<ChildVisualLoginScreen> {
   String? _selectedChildId;
   final List<String> _tappedShapes = [];
+  bool _showHint = false;
+  String? _feedback;
 
   static const _shapes = [
     (key: 'circle', label: 'Circle', icon: Icons.circle_outlined),
     (key: 'triangle', label: 'Triangle', icon: Icons.change_history_rounded),
     (key: 'star', label: 'Star', icon: Icons.star_rounded),
   ];
+
+  bool _sequenceMatches(List<String> expected) {
+    if (_tappedShapes.length != expected.length) return false;
+    for (var i = 0; i < expected.length; i++) {
+      if (_tappedShapes[i] != expected[i]) return false;
+    }
+    return true;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -89,6 +99,7 @@ class _ChildVisualLoginScreenState extends State<ChildVisualLoginScreen> {
                           setState(() {
                             _selectedChildId = child.id;
                             _tappedShapes.clear();
+                            _feedback = null;
                           });
                           state.selectChildForVisualLogin(child.id);
                           TtsService.instance.speak('Hi ${child.name}');
@@ -160,13 +171,24 @@ class _ChildVisualLoginScreenState extends State<ChildVisualLoginScreen> {
                                 padding: const EdgeInsets.symmetric(horizontal: 4),
                                 child: OutlinedButton(
                                   onPressed: () {
+                                    final expected = state.children
+                                        .firstWhere(
+                                          (c) => c.id == selectedId,
+                                          orElse: () => state.activeChild,
+                                        )
+                                        .visualLoginSequence;
                                     setState(() {
+                                      _feedback = null;
                                       if (_tappedShapes.length < 3) {
                                         _tappedShapes.add(s.key);
                                       } else {
                                         _tappedShapes
                                           ..clear()
                                           ..add(s.key);
+                                      }
+                                      if (_tappedShapes.length == expected.length &&
+                                          !_sequenceMatches(expected)) {
+                                        _feedback = 'Almost! Tap your 3 shapes in order.';
                                       }
                                     });
                                   },
@@ -186,12 +208,44 @@ class _ChildVisualLoginScreenState extends State<ChildVisualLoginScreen> {
                             );
                           }).toList(),
                         ),
+                        if (_feedback != null) ...[
+                          const SizedBox(height: 10),
+                          Text(
+                            _feedback!,
+                            style: textTheme.labelMedium?.copyWith(color: AppColors.errorSoft),
+                            textAlign: TextAlign.center,
+                          ),
+                        ],
+                        const SizedBox(height: 6),
+                        TextButton.icon(
+                          onPressed: () => setState(() => _showHint = !_showHint),
+                          icon: const Icon(Icons.lightbulb_outline_rounded, size: 18),
+                          label: Text(_showHint ? 'Hide pattern hint' : 'Show pattern hint'),
+                        ),
+                        if (_showHint) ...[
+                          Text(
+                            'Pattern: ${state.children.firstWhere((c) => c.id == selectedId, orElse: () => state.activeChild).visualLoginSequence.map((e) => e[0].toUpperCase() + e.substring(1)).join(' • ')}',
+                            style: textTheme.labelMedium?.copyWith(color: AppColors.lightPrimary),
+                          ),
+                        ],
                       ],
                     ),
                   ),
                   const SizedBox(height: 20),
                   FilledButton.icon(
                     onPressed: () async {
+                      final selectedChild = state.children.firstWhere(
+                        (c) => c.id == selectedId,
+                        orElse: () => state.activeChild,
+                      );
+                      if (!_sequenceMatches(selectedChild.visualLoginSequence)) {
+                        setState(() {
+                          _tappedShapes.clear();
+                          _feedback =
+                              'Tap your 3 shapes first (${selectedChild.visualLoginSequence.map((e) => e[0].toUpperCase() + e.substring(1)).join(' • ')}).';
+                        });
+                        return;
+                      }
                       await state.completeChildVisualLogin(selectedId);
                       if (!context.mounted) return;
                       Navigator.of(context).popUntil((r) => r.isFirst);

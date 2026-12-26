@@ -103,7 +103,36 @@ class ChildHomeDashboard extends StatelessWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 18),
+                if (state.nextUpcomingReminderTask != null) ...[
+                  const SizedBox(height: 14),
+                  StitchCard(
+                    color: AppColors.primaryContainer,
+                    onTap: () => onSwitchTab(1),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.notifications_active_rounded,
+                          color: AppColors.lightPrimary,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Up Next Reminder', style: textTheme.labelMedium),
+                              Text(
+                                '${state.nextUpcomingReminderTask!.title} • ${state.nextUpcomingReminderTask!.scheduledTime}',
+                                style: textTheme.titleMedium,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Icon(Icons.chevron_right_rounded),
+                      ],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 16),
                 GridView.count(
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),

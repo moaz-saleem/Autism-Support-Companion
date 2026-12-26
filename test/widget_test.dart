@@ -1,5 +1,5 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:autism_support_companion/core/state/app_state.dart';
@@ -11,6 +11,7 @@ void main() {
   });
 
   testWidgets('Splash -> Child Visual Login -> Home -> AAC Talk -> Schedule flow',
+      timeout: const Timeout(Duration(seconds: 25)),
       (WidgetTester tester) async {
     final appState = AppState();
     await appState.initialize();
@@ -35,8 +36,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Who is playing today?'), findsOneWidget);
 
-    // Enter Child Home (Screen 9)
+    // Verify tapping Enter Home before shapes shows gentle prompt
     final enterHome = find.text('Enter Home');
+    await tester.ensureVisible(enterHome);
+    await tester.tap(enterHome);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Tap your 3 shapes first'), findsOneWidget);
+
+    // Tap Leo's 3-shape visual sequence: Circle -> Triangle -> Star
+    for (final shapeLabel in ['Circle', 'Triangle', 'Star']) {
+      final shapeFinder = find.text(shapeLabel).last;
+      await tester.ensureVisible(shapeFinder);
+      await tester.tap(shapeFinder);
+      await tester.pump();
+    }
+
     await tester.ensureVisible(enterHome);
     await tester.tap(enterHome);
     await tester.pumpAndSettle();
@@ -69,8 +83,8 @@ void main() {
     expect(find.text('Breathe with Me'), findsOneWidget);
   });
 
-  testWidgets('Caregiver login -> Dashboard -> Mood Log & Routine Builder',
-      timeout: const Timeout(Duration(seconds: 20)),
+  testWidgets('Caregiver login -> Forgot Password -> Dashboard -> Mood Log & PDF',
+      timeout: const Timeout(Duration(seconds: 25)),
       (WidgetTester tester) async {
     final appState = AppState();
     await appState.initialize();
@@ -89,6 +103,25 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Caregiver Sign In'), findsOneWidget);
 
+    // Test Forgot Password flow (Screen 5)
+    final forgotBtn = find.text('Forgot Password?');
+    await tester.ensureVisible(forgotBtn);
+    await tester.tap(forgotBtn);
+    await tester.pumpAndSettle();
+    expect(find.text('Reset Caregiver Access'), findsOneWidget);
+
+    final sendResetBtn = find.text('Send Secure Reset Link');
+    await tester.ensureVisible(sendResetBtn);
+    await tester.tap(sendResetBtn);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Password reset email sent'), findsOneWidget);
+
+    final returnLogin = find.text('Return to Login');
+    await tester.ensureVisible(returnLogin);
+    await tester.tap(returnLogin);
+    await tester.pumpAndSettle();
+
+    // Sign in to Caregiver Dashboard
     final signInBtn = find.text('Sign In as Caregiver');
     await tester.ensureVisible(signInBtn);
     await tester.tap(signInBtn);
@@ -102,5 +135,6 @@ void main() {
     await tester.tap(fullLogBtn);
     await tester.pumpAndSettle();
     expect(find.text('Mood & Incident Log'), findsOneWidget);
+    expect(find.text('Last 7 Days'), findsOneWidget);
   });
 }

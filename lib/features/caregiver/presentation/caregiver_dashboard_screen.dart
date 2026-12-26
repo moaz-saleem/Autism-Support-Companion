@@ -16,6 +16,46 @@ import '../../social/presentation/social_and_learning_screens.dart';
 class CaregiverDashboardScreen extends StatelessWidget {
   const CaregiverDashboardScreen({super.key});
 
+  Future<void> _showChangePinDialog(BuildContext context) async {
+    final pinCtrl = TextEditingController();
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Update Caregiver PIN'),
+        content: TextField(
+          controller: pinCtrl,
+          keyboardType: TextInputType.number,
+          maxLength: 6,
+          obscureText: true,
+          decoration: const InputDecoration(labelText: 'New 4–6 digit PIN'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (pinCtrl.text.trim().length >= 4) {
+                Navigator.of(ctx).pop(true);
+              }
+            },
+            child: const Text('Save PIN'),
+          ),
+        ],
+      ),
+    );
+    if (saved == true && context.mounted) {
+      await context.read<AppState>().updateCaregiverPin(pinCtrl.text);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Caregiver PIN updated')),
+        );
+      }
+    }
+    pinCtrl.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
@@ -81,6 +121,24 @@ class CaregiverDashboardScreen extends StatelessWidget {
                       ),
                     ],
                   ),
+                  if (state.isSupabaseConnected) ...[
+                    const SizedBox(height: 10),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton.icon(
+                        onPressed: () async {
+                          await state.hydrateFromSupabase();
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Synced with Supabase cloud')),
+                            );
+                          }
+                        },
+                        icon: const Icon(Icons.sync_rounded, size: 18),
+                        label: const Text('Sync Cloud Data'),
+                      ),
+                    ),
+                  ],
                   if (state.caregiverHelpAlert != null) ...[
                     const SizedBox(height: 14),
                     StitchCard(
@@ -271,6 +329,11 @@ class CaregiverDashboardScreen extends StatelessWidget {
                         onTap: () => Navigator.of(context).push(
                           MaterialPageRoute(builder: (_) => const FaqScreen()),
                         ),
+                      ),
+                      _ToolShortcut(
+                        icon: Icons.pin_outlined,
+                        label: 'Change Caregiver PIN',
+                        onTap: () => _showChangePinDialog(context),
                       ),
                     ],
                   ),

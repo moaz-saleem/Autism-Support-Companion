@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/data/default_seed_data.dart';
 import '../../../core/models/app_models.dart';
@@ -426,6 +427,32 @@ class ParentsGuidanceScreen extends StatelessWidget {
                               g.summary,
                               style: textTheme.bodyMedium,
                               textDirection: lang == 'ur' ? TextDirection.rtl : TextDirection.ltr,
+                            ),
+                            const SizedBox(height: 10),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: TextButton.icon(
+                                onPressed: () async {
+                                  final uri = Uri.tryParse(g.url);
+                                  if (uri == null) return;
+                                  var opened = false;
+                                  try {
+                                    if (await canLaunchUrl(uri)) {
+                                      opened = await launchUrl(
+                                        uri,
+                                        mode: LaunchMode.externalApplication,
+                                      );
+                                    }
+                                  } catch (_) {}
+                                  if (!opened && context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(content: Text('Resource link: ${g.url}')),
+                                    );
+                                  }
+                                },
+                                icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                                label: const Text('Open Full Resource'),
+                              ),
                             ),
                           ],
                         ),

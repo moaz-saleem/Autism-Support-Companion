@@ -1,3 +1,7 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -21,9 +25,11 @@ class _CaregiverRegistrationScreenState
   final _emailCtrl = TextEditingController(text: 'elena.carter@family.org');
   final _passwordCtrl = TextEditingController(text: 'CalmMorning2026');
   final _phoneCtrl = TextEditingController(text: '(555) 234-8910');
+  final _addressCtrl = TextEditingController();
   final _childNameCtrl = TextEditingController(text: 'Leo');
   final _ageCtrl = TextEditingController(text: '7');
   String _selectedAvatar = 'bear';
+  String? _childPhotoPath;
   bool _onBehalf = true;
   bool _submitting = false;
   String? _error;
@@ -41,9 +47,19 @@ class _CaregiverRegistrationScreenState
     _emailCtrl.dispose();
     _passwordCtrl.dispose();
     _phoneCtrl.dispose();
+    _addressCtrl.dispose();
     _childNameCtrl.dispose();
     _ageCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _pickChildPhoto() async {
+    try {
+      final file = await ImagePicker().pickImage(source: ImageSource.gallery);
+      if (file != null && mounted) {
+        setState(() => _childPhotoPath = file.path);
+      }
+    } catch (_) {}
   }
 
   Future<void> _submit() async {
@@ -62,7 +78,9 @@ class _CaregiverRegistrationScreenState
           childName: _childNameCtrl.text,
           childAge: int.tryParse(_ageCtrl.text) ?? 7,
           avatarKey: _selectedAvatar,
+          avatarPath: _childPhotoPath,
           phone: _phoneCtrl.text,
+          address: _addressCtrl.text,
         );
     if (!mounted) return;
     setState(() => _submitting = false);
@@ -141,6 +159,14 @@ class _CaregiverRegistrationScreenState
                     ),
                   ),
                   const SizedBox(height: 12),
+                  TextField(
+                    controller: _addressCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Home Address (Optional)',
+                      prefixIcon: Icon(Icons.home_outlined),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
                   Row(
                     children: [
                       Expanded(
@@ -204,6 +230,16 @@ class _CaregiverRegistrationScreenState
                         ),
                       );
                     }).toList(),
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: _pickChildPhoto,
+                    icon: const Icon(Icons.add_a_photo_outlined),
+                    label: Text(
+                      _childPhotoPath != null && !kIsWeb && File(_childPhotoPath!).existsSync()
+                          ? 'Child Photo Selected ✓'
+                          : 'Upload Child Photo (Optional)',
+                    ),
                   ),
                   const SizedBox(height: 12),
                   CheckboxListTile(
@@ -437,11 +473,31 @@ class PasswordRecoveryScreen extends StatefulWidget {
 class _PasswordRecoveryScreenState extends State<PasswordRecoveryScreen> {
   final _emailCtrl = TextEditingController(text: 'elena.carter@family.org');
   bool _sent = false;
+  bool _sending = false;
+  String? _error;
 
   @override
   void dispose() {
     _emailCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _sendReset() async {
+    setState(() {
+      _sending = true;
+      _error = null;
+      _sent = false;
+    });
+    final err = await context.read<AppState>().sendPasswordReset(_emailCtrl.text);
+    if (!mounted) return;
+    setState(() {
+      _sending = false;
+      if (err != null) {
+        _error = err;
+      } else {
+        _sent = true;
+      }
+    });
   }
 
   @override
@@ -511,10 +567,24 @@ class _PasswordRecoveryScreenState extends State<PasswordRecoveryScreen> {
                         ),
                         const SizedBox(height: 16),
                         FilledButton.icon(
-                          onPressed: () => setState(() => _sent = true),
+                          onPressed: _sending ? null : _sendReset,
                           icon: const Icon(Icons.send_rounded),
-                          label: const Text('Send Secure Reset Link'),
+                          label: Text(_sending ? 'Sending...' : 'Send Secure Reset Link'),
                         ),
+                        if (_error != null) ...[
+                          const SizedBox(height: 14),
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: AppColors.errorContainer,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              _error!,
+                              style: textTheme.bodyMedium?.copyWith(color: AppColors.errorSoft),
+                            ),
+                          ),
+                        ],
                         if (_sent) ...[
                           const SizedBox(height: 14),
                           Container(
@@ -532,7 +602,7 @@ class _PasswordRecoveryScreenState extends State<PasswordRecoveryScreen> {
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: Text(
-                                    'Reset link prepared for ${_emailCtrl.text}.',
+                                    'Password reset email sent to ${_emailCtrl.text.trim()}.',
                                     style: textTheme.bodyMedium?.copyWith(
                                       color: AppColors.onCalmGreenContainer,
                                     ),

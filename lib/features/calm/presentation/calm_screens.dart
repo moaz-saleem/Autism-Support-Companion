@@ -1,7 +1,12 @@
 import 'dart:async';
+import 'dart:io';
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart';
 import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
 import 'package:provider/provider.dart';
 
 import '../../../core/data/default_seed_data.dart';
@@ -803,13 +808,96 @@ class CaregiverMoodIncidentLogScreen extends StatelessWidget {
     copingCtrl.dispose();
   }
 
+  Future<String?> _exportTherapistPdf(AppState state) async {
+    final doc = pw.Document();
+    final child = state.activeChild;
+    final doneTasks = state.routine.tasks.where((t) => t.isCompleted).length;
+
+    doc.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        build: (ctx) => [
+          pw.Header(
+            level: 0,
+            child: pw.Text(
+              'Autism Support Companion — Therapist Summary',
+              style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold),
+            ),
+          ),
+          pw.Paragraph(
+            text:
+                'Child: ${child.name} (Age ${child.age})\nGuardian: ${state.caregiver.fullName} (${state.caregiver.phone})\nGenerated: ${DateFormat('yyyy-MM-dd HH:mm').format(DateTime.now())}',
+          ),
+          pw.Paragraph(
+            text:
+                'Communication: ${child.communicationLevel} (${child.communicationNeeds})\nSound Sensitivity: ${child.soundSensitivity.toUpperCase()} | Sensitivities: ${child.sensitivities.join(', ')}\nRoutine Progress: $doneTasks / ${state.routine.tasks.length} tasks completed (${child.rewardStars} stars)',
+          ),
+          pw.SizedBox(height: 10),
+          pw.Text(
+            'Mood & Sensory Incident Log',
+            style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold),
+          ),
+          pw.SizedBox(height: 6),
+          pw.TableHelper.fromTextArray(
+            headers: ['Time', 'Mood', 'Trigger / Event', 'Notes'],
+            data: state.moodLogs
+                .map(
+                  (e) => [
+                    DateFormat('MMM d, h:mm a').format(e.createdAt),
+                    e.mood.title,
+                    e.triggerTitle,
+                    e.notes,
+                  ],
+                )
+                .toList(),
+          ),
+        ],
+      ),
+    );
+
+    final bytes = await doc.save();
+    if (kIsWeb) return 'PDF generated (${bytes.length} bytes)';
+    try {
+      final dir = await getApplicationDocumentsDirectory();
+      final safeName = child.name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '_');
+      final file = File('${dir.path}/therapist_report_$safeName.pdf');
+      await file.writeAsBytes(bytes, flush: true);
+      return file.path;
+    } catch (_) {
+      return 'PDF generated (${bytes.length} bytes)';
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
     final logs = state.moodLogs;
     final textTheme = Theme.of(context).textTheme;
-    const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-    const heights = [0.65, 0.85, 0.5, 0.9, 0.7, 0.8, 0.95];
+    final today = DateTime.now();
+    final weekDays = List.generate(7, (idx) {
+      final day = DateTime(today.year, today.month, today.day)
+          .subtract(Duration(days: 6 - idx));
+      final dayLogs = logs.where(
+        (l) =>
+            l.createdAt.year == day.year &&
+            l.createdAt.month == day.month &&
+            l.createdAt.day == day.day,
+      ).toList();
+      final hasOverwhelmed = dayLogs.any(
+        (l) =>
+            l.mood == MoodType.overwhelmedAnxious ||
+            l.mood == MoodType.angryMad,
+      );
+      return (
+        label: DateFormat.E().format(day),
+        count: dayLogs.length,
+        hasOverwhelmed: hasOverwhelmed,
+      );
+    });
+    final maxCount = weekDays.fold<int>(
+      1,
+      (prev, d) => d.count > prev ? d.count : prev,
+    );
 
     return Scaffold(
       appBar: AppBar(
@@ -837,32 +925,38 @@ class CaregiverMoodIncidentLogScreen extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('This Week', style: textTheme.titleMedium),
+                        Text('Last 7 Days', style: textTheme.titleMedium),
                         const SizedBox(height: 14),
                         SizedBox(
-                          height: 100,
+                          height: 108,
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.end,
                             mainAxisAlignment: MainAxisAlignment.spaceAround,
-                            children: List.generate(days.length, (i) {
+                            children: weekDays.map((d) {
+                              final barHeight =
+                                  d.count == 0 ? 8.0 : 18.0 + (48.0 * (d.count / maxCount));
                               return Column(
                                 mainAxisAlignment: MainAxisAlignment.end,
                                 children: [
+                                  Text('${d.count}', style: textTheme.labelSmall),
+                                  const SizedBox(height: 2),
                                   Container(
                                     width: 24,
-                                    height: 68 * heights[i],
+                                    height: barHeight,
                                     decoration: BoxDecoration(
-                                      color: i == 3
-                                          ? AppColors.overwhelmedOrange
-                                          : AppColors.sageGreen,
+                                      color: d.count == 0
+                                          ? AppColors.surfaceContainerHigh
+                                          : (d.hasOverwhelmed
+                                              ? AppColors.overwhelmedOrange
+                                              : AppColors.sageGreen),
                                       borderRadius: BorderRadius.circular(8),
                                     ),
                                   ),
                                   const SizedBox(height: 6),
-                                  Text(days[i], style: textTheme.labelSmall),
+                                  Text(d.label, style: textTheme.labelSmall),
                                 ],
                               );
-                            }),
+                            }).toList(),
                           ),
                         ),
                       ],
@@ -906,13 +1000,15 @@ class CaregiverMoodIncidentLogScreen extends StatelessWidget {
                   }),
                   const SizedBox(height: 12),
                   FilledButton.icon(
-                    onPressed: () {
+                    onPressed: () async {
+                      final savedPath = await _exportTherapistPdf(state);
+                      if (!context.mounted) return;
                       showDialog<void>(
                         context: context,
                         builder: (ctx) => AlertDialog(
-                          title: const Text('Therapist Summary Ready'),
+                          title: const Text('Therapist PDF Exported'),
                           content: Text(
-                            'Prepared summary for ${state.activeChild.name}: ${logs.length} mood/sensory entries and ${state.routine.tasks.where((t) => t.isCompleted).length}/${state.routine.tasks.length} routine tasks completed.',
+                            'Generated therapist report for ${state.activeChild.name} (${logs.length} mood entries, ${state.routine.tasks.where((t) => t.isCompleted).length}/${state.routine.tasks.length} tasks).\n\nSaved to:\n${savedPath ?? "app documents"}',
                           ),
                           actions: [
                             FilledButton(
@@ -924,7 +1020,7 @@ class CaregiverMoodIncidentLogScreen extends StatelessWidget {
                       );
                     },
                     icon: const Icon(Icons.picture_as_pdf_rounded),
-                    label: const Text('Export Summary for Therapist'),
+                    label: const Text('Export PDF for Therapist'),
                   ),
                 ],
               ),

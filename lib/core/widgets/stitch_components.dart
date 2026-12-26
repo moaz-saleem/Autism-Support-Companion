@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -183,16 +186,41 @@ class ChildAvatarView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (avatarPath != null && avatarPath!.startsWith('assets/')) {
-      return ClipOval(
-        child: Image.asset(
-          avatarPath!,
-          width: size,
-          height: size,
-          fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => _fallbackCircle(),
-        ),
-      );
+    final path = avatarPath;
+    if (path != null && path.isNotEmpty) {
+      if (path.startsWith('assets/')) {
+        return ClipOval(
+          child: Image.asset(
+            path,
+            width: size,
+            height: size,
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) => _fallbackCircle(),
+          ),
+        );
+      }
+      if (path.startsWith('http://') || path.startsWith('https://')) {
+        return ClipOval(
+          child: Image.network(
+            path,
+            width: size,
+            height: size,
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) => _fallbackCircle(),
+          ),
+        );
+      }
+      if (!kIsWeb && File(path).existsSync()) {
+        return ClipOval(
+          child: Image.file(
+            File(path),
+            width: size,
+            height: size,
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) => _fallbackCircle(),
+          ),
+        );
+      }
     }
     return _fallbackCircle();
   }

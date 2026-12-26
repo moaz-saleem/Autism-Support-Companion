@@ -55,6 +55,14 @@ class AppState extends ChangeNotifier {
   MoodType get latestMood =>
       _moodLogs.isNotEmpty ? _moodLogs.first.mood : MoodType.happyCalm;
 
+  /// Next incomplete routine task with reminders enabled, if any.
+  RoutineTask? get nextUpcomingReminderTask {
+    for (final task in _routine.tasks) {
+      if (!task.isCompleted && task.reminderEnabled) return task;
+    }
+    return null;
+  }
+
   Future<void> initialize() async {
     try {
       _prefs = await SharedPreferences.getInstance();
@@ -62,7 +70,50 @@ class AppState extends ChangeNotifier {
     } catch (e) {
       debugPrint('SharedPreferences load fallback: $e');
     }
+    if (SupabaseSyncService.instance.hasAuthenticatedUser) {
+      await hydrateFromSupabase();
+    }
     await TtsService.instance.setRate(activeChild.ttsRate);
+    notifyListeners();
+  }
+
+  Future<void> hydrateFromSupabase() async {
+    final snapshot = await SupabaseSyncService.instance.fetchCaregiverSnapshot();
+    if (snapshot == null) return;
+
+    if (snapshot.caregiver != null) {
+      _caregiver = snapshot.caregiver!;
+    }
+    if (snapshot.children.isNotEmpty) {
+      _children = snapshot.children;
+      _activeChildId = _children.first.id;
+    } else {
+      // Seed initial child & routine into Supabase on first cloud login
+      final seededChild = activeChild.copyWith();
+      await SupabaseSyncService.instance.upsertChildProfile(seededChild);
+      await SupabaseSyncService.instance.upsertRoutine(_routine, seededChild.id);
+    }
+
+    if (snapshot.customAacCards.isNotEmpty) {
+      final merged = <String, AacCard>{
+        for (final c in DefaultSeedData.defaultAacCards) c.id: c,
+        for (final c in snapshot.customAacCards) c.id: c,
+      };
+      _aacCards = merged.values.toList();
+    }
+    if (snapshot.routine != null && snapshot.routine!.tasks.isNotEmpty) {
+      _routine = snapshot.routine!;
+    }
+    if (snapshot.moodLogs.isNotEmpty) {
+      _moodLogs = snapshot.moodLogs;
+    }
+    if (snapshot.completedScenarioIds.isNotEmpty) {
+      _scenarios = _scenarios
+          .map((s) => s.copyWith(isCompleted: snapshot.completedScenarioIds.contains(s.id)))
+          .toList();
+    }
+
+    await _saveAll();
     notifyListeners();
   }
 
@@ -191,13 +242,29 @@ class AppState extends ChangeNotifier {
       address: address.trim(),
     );
 
+    String? resolvedAvatarPath = avatarPath ??
+        (avatarKey == 'bear' ? 'assets/images/avatar_bear.png' : null);
+
+    if (avatarPath != null &&
+        !avatarPath.startsWith('assets/') &&
+        SupabaseSyncService.instance.hasAuthenticatedUser) {
+      final uploaded = await SupabaseSyncService.instance.uploadImage(
+        bucket: 'avatars',
+        localPath: avatarPath,
+        fileName: 'child_${_uuid.v4()}.jpg',
+      );
+      if (uploaded != null) {
+        resolvedAvatarPath = uploaded;
+      }
+    }
+
     final newChild = ChildProfile(
       id: _uuid.v4(),
       caregiverId: caregiverId,
       name: childName.trim().isEmpty ? 'Leo' : childName.trim(),
       age: childAge,
       avatarKey: avatarKey,
-      avatarPath: avatarPath ?? (avatarKey == 'bear' ? 'assets/images/avatar_bear.png' : null),
+      avatarPath: resolvedAvatarPath,
       emergencyContactName: '${_caregiver.fullName} (Guardian)',
       emergencyContactPhone: _caregiver.phone,
     );
@@ -207,7 +274,9 @@ class AppState extends ChangeNotifier {
     _portal = UserPortal.caregiver;
 
     await _saveAll();
+    await SupabaseSyncService.instance.upsertCaregiverProfile(_caregiver);
     await SupabaseSyncService.instance.upsertChildProfile(newChild);
+    await SupabaseSyncService.instance.upsertRoutine(_routine, newChild.id);
     notifyListeners();
     return null;
   }
@@ -224,6 +293,7 @@ class AppState extends ChangeNotifier {
           email: email,
           password: password,
         );
+        await hydrateFromSupabase();
       } catch (e) {
         return e.toString();
       }
@@ -232,6 +302,21 @@ class AppState extends ChangeNotifier {
     _portal = UserPortal.caregiver;
     await _saveAll();
     notifyListeners();
+    return null;
+  }
+
+  Future<String?> sendPasswordReset(String email) async {
+    final trimmed = email.trim();
+    if (trimmed.isEmpty || !trimmed.contains('@')) {
+      return 'Please enter a valid email address.';
+    }
+    if (SupabaseSyncService.instance.isReady) {
+      try {
+        await SupabaseSyncService.instance.resetPassword(trimmed);
+      } catch (e) {
+        return e.toString();
+      }
+    }
     return null;
   }
 
@@ -277,12 +362,16 @@ class AppState extends ChangeNotifier {
     if (newPin.trim().length < 4) return;
     _caregiver = _caregiver.copyWith(caregiverPin: newPin.trim());
     await _saveAll();
+    await SupabaseSyncService.instance.upsertCaregiverProfile(_caregiver);
     notifyListeners();
   }
 
   Future<void> setGuidanceLanguage(String langCode) async {
     _guidanceLanguage = langCode;
     await _saveAll();
+    await SupabaseSyncService.instance.upsertCaregiverProfile(
+      _caregiver.copyWith(preferredLanguage: langCode),
+    );
     notifyListeners();
   }
 
@@ -326,19 +415,40 @@ class AppState extends ChangeNotifier {
   }) async {
     final trimmed = label.trim();
     if (trimmed.isEmpty) return;
+    final cardId = _uuid.v4();
+    var resolvedImage = imagePath;
+
+    if (imagePath != null && SupabaseSyncService.instance.hasAuthenticatedUser) {
+      final uploaded = await SupabaseSyncService.instance.uploadImage(
+        bucket: 'aac-media',
+        localPath: imagePath,
+        fileName: 'aac_$cardId.jpg',
+      );
+      if (uploaded != null) {
+        resolvedImage = uploaded;
+      }
+    }
+
     final card = AacCard(
-      id: _uuid.v4(),
+      id: cardId,
       category: category,
       label: trimmed,
       ttsPhrase: trimmed,
       iconName: iconName,
-      imagePath: imagePath,
+      imagePath: resolvedImage,
       isCustom: true,
       sortOrder: _aacCards.length + 1,
     );
     _aacCards = [..._aacCards, card];
     await _saveAll();
     await SupabaseSyncService.instance.upsertAacCard(card, activeChild.id);
+    notifyListeners();
+  }
+
+  Future<void> deleteCustomAacCard(String cardId) async {
+    _aacCards = _aacCards.where((c) => !(c.id == cardId && c.isCustom)).toList();
+    await _saveAll();
+    await SupabaseSyncService.instance.deleteAacCard(cardId);
     notifyListeners();
   }
 
